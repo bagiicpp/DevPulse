@@ -7,7 +7,7 @@ DevPulse uses **Qlty CLI for on-demand code quality**: select a GitHub repositor
 ## Current Application
 
 - React, TypeScript, and Vite frontend with Tailwind v4 and Neutral shadcn components.
-- An Express (Node.js/TypeScript) HTTP server exposing `POST /api/chat` and the Qlty trial endpoint `POST /api/analysis`.
+- An Express (Node.js/TypeScript) HTTP server exposing `POST /api/chat`, the Qlty trial endpoint `POST /api/analysis`, and the external-data endpoints `GET /api/activity`, `/api/downloads`, `/api/questions` and `/api/ict`.
 - A separate Node.js gRPC AI service. The HTTP backend calls its gRPC client with repository context and a question; the service builds the dynamic prompt and deserializes and validates the provider's JSON response.
 - Loading feedback, Sonner notifications for errors and confirmations, and preserved input for retry after failure.
 - Lucide sidebar icons, accessible labels, and a header toggle on desktop and mobile.
@@ -21,7 +21,20 @@ DevPulse uses **Qlty CLI for on-demand code quality**: select a GitHub repositor
 
 Chat retrieves file paths and README text from the default branch and injects them into each AI prompt. Chat does not receive scan results automatically or retrieve source-file contents, CI results, or quality metrics. Repository content is treated as untrusted data. Each request is independent; earlier messages are displayed locally but are not sent to the provider. Messages and reports are lost when leaving their page or refreshing it.
 
-GitHub activity/CI integration is future work. The current application runs an Express HTTP API and a Node.js gRPC AI service. Developer ranking and employee productivity measurement are outside the project scope.
+The current application runs an Express HTTP API and a Node.js gRPC AI service.
+
+## External Data Sources
+
+The Dashboard combines four external sources, each retrieved with a different technology. The backend caches each source in memory and fetches it again once its interval has passed; every card shows when its data was last refreshed.
+
+| Technology | Source | Data | Refreshed | Endpoint | Builds on |
+| --- | --- | --- | --- | --- | --- |
+| REST (JSON) | GitHub API | Stars, forks, open issues, last 30 commits, last 10 Actions runs | every 10 min | `GET /api/activity?repository=owner/repo` | — |
+| Web scraping (HTML) | pypistats.org | PyPI package downloads (last day/week/month) | every 6 h | `GET /api/downloads?package=name` | `n2/` |
+| XML (Atom feed) | Stack Overflow | Recently active questions for a tag | every 1 h | `GET /api/questions?tag=name` | `n1/` |
+| PC-Axis | SURS PX-Web, table 2971015S | Slovenian enterprises employing and training ICT specialists | every 24 h | `GET /api/ict` | `n3/` |
+
+On the Dashboard you can watch repositories (add, edit, remove; saved in this browser), choose one, filter CI runs by status, filter commits by author, search questions, and filter the ICT statistics by indicator and region. PyPI downloads exist only for Python packages, and many small projects have no Stack Overflow tag; those cards then say so. npmjs.com was not used because it blocks automated clients. Developer ranking and employee productivity measurement are outside the project scope.
 
 ## Repository Structure
 
@@ -44,7 +57,7 @@ GitHub activity/CI integration is future work. The current application runs an E
 | Route | Purpose |
 | --- | --- |
 | `/` | Public landing page, GitHub sign-up, login, and a short product introduction |
-| `/dashboard` | Workspace overview and current connection status |
+| `/dashboard` | Repository watchlist, live project-health data from the four external sources, and connection status |
 | `/login` | GitHub sign-in, cancellation/error handling, and guest access |
 | `/account` | Verified GitHub profile, session details, and sign-out |
 | `/settings` | Save or clear the default repository for this browser |
