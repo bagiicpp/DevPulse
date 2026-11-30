@@ -1,5 +1,6 @@
 import { SourceCard } from "@/components/source-card"
 import { useSource } from "@/hooks/use-source"
+import { CountUp } from "@/components/motion"
 
 type Downloads = { package: string; url: string; lastDay: number; lastWeek: number; lastMonth: number }
 
@@ -17,7 +18,7 @@ export function DownloadsCard({ pypiPackage }: { pypiPackage: string }) {
             ].map(([label, value]) => (
               <div key={label}>
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className="mt-1 text-xl tracking-tight">{value.toLocaleString()}</dd>
+                <dd className="mt-1 text-xl tracking-tight"><CountUp value={value as number} /></dd>
               </div>
             ))}
           </dl>

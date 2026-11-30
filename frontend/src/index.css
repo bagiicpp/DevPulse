@@ -147,6 +147,34 @@
     color: var(--background);
     background: var(--foreground);
   }
+  html {
+    scrollbar-color: var(--border) transparent;
+    scrollbar-width: thin;
+  }
+  dd,
+  td {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* A slow light sweep reads as "arriving", where a pulse reads as "stuck". */
+.skeleton-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in oklch, var(--card) 70%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  animation: shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
 }
 
 .landing {
@@ -380,6 +408,7 @@
     scroll-behavior: auto;
   }
   .hero-heading span,
+  .skeleton-shimmer,
   .project-note,
   .landing-wordmark {
     animation: none;

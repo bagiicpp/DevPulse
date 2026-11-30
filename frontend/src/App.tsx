@@ -1,4 +1,5 @@
-import { Link, Outlet, Route, Routes } from "react-router"
+import { Link, Outlet, Route, Routes, useLocation } from "react-router"
+import { motion } from "motion/react"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { Dashboard } from "@/components/dashboard"
@@ -10,6 +11,7 @@ import { Settings } from "@/components/settings"
 import { Repositories } from "@/components/repositories"
 import { ProjectAnalysis } from "@/components/project-analysis"
 import { Button } from "@/components/ui/button"
+import { ease } from "@/lib/motion"
 import { useSession, type AuthState } from "@/hooks/use-session"
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
@@ -17,6 +19,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/sonner"
 
 function AppLayout({ auth }: { auth: AuthState }) {
+  const { pathname } = useLocation()
   return (
     <SidebarProvider className="flex-col md:flex-row">
       <a
@@ -31,7 +34,16 @@ function AppLayout({ auth }: { auth: AuthState }) {
           id="main-content"
           className="flex min-h-0 flex-1 flex-col px-6 py-10 md:px-10 md:py-12"
         >
-          <Outlet />
+          {/* Each route settles in from a soft blur; filter is cleared so it never traps fixed children. */}
+          <motion.div
+            key={pathname}
+            className="flex min-h-0 flex-1 flex-col"
+            initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
+            transition={{ duration: 0.45, ease }}
+          >
+            <Outlet />
+          </motion.div>
         </main>
       </SidebarInset>
     </SidebarProvider>

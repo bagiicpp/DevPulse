@@ -1,9 +1,41 @@
 import { ArrowDown, ArrowUpRight, GitBranch } from "lucide-react"
+import type { PointerEvent } from "react"
 import { Link } from "react-router"
+import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react"
+import { ease } from "@/lib/motion"
 import { Button } from "@/components/ui/button"
 import type { AuthState } from "@/hooks/use-session"
 
+/** Notes drift a few pixels against the pointer, each at its own depth. */
+function useDepth() {
+  const pointerX = useMotionValue(0)
+  const pointerY = useMotionValue(0)
+  const spring = { stiffness: 60, damping: 18, mass: 0.6 }
+  const x = useSpring(pointerX, spring)
+  const y = useSpring(pointerY, spring)
+  const near = { x: useTransform(x, (v) => v * -18), y: useTransform(y, (v) => v * -18) }
+  const far = { x: useTransform(x, (v) => v * 10), y: useTransform(y, (v) => v * 10) }
+  return {
+    near,
+    far,
+    track: (event: PointerEvent<HTMLElement>) => {
+      if (event.pointerType !== "mouse") return
+      const box = event.currentTarget.getBoundingClientRect()
+      pointerX.set((event.clientX - box.left) / box.width - 0.5)
+      pointerY.set((event.clientY - box.top) / box.height - 0.5)
+    },
+    reset: () => { pointerX.set(0); pointerY.set(0) },
+  }
+}
+
+const line = {
+  hidden: { y: "105%" },
+  shown: (i: number) => ({ y: "0%", transition: { duration: 0.9, ease, delay: i * 0.1 } }),
+}
+
 export function Home({ auth }: { auth: AuthState }) {
+  const depth = useDepth()
+  const still = useReducedMotion()
   return (
     <main className="landing">
       <header className="landing-nav">
@@ -33,7 +65,12 @@ export function Home({ auth }: { auth: AuthState }) {
           </Button>
         </nav>
       </header>
-      <section className="landing-hero" aria-labelledby="home-heading">
+      <section
+        className="landing-hero"
+        aria-labelledby="home-heading"
+        onPointerMove={still ? undefined : depth.track}
+        onPointerLeave={depth.reset}
+      >
         <div className="hero-copy">
           <h1 id="home-heading" className="hero-heading">
             <span>Room to see</span>
@@ -64,6 +101,7 @@ export function Home({ auth }: { auth: AuthState }) {
           </p>
         </div>
         <div className="hero-notes" aria-hidden="true">
+          <motion.div className="absolute inset-0" style={depth.near}>
           <div className="project-note note-repository">
             <GitBranch className="mb-6 size-5" />
             <p className="text-xs text-muted-foreground">A place to start</p>
@@ -73,6 +111,8 @@ export function Home({ auth }: { auth: AuthState }) {
               <span className="block h-px w-3/4 bg-border" />
             </div>
           </div>
+          </motion.div>
+          <motion.div className="absolute inset-0" style={depth.far}>
           <div className="project-note note-question">
             <p className="mb-5 text-xs text-muted-foreground">
               A better question
@@ -82,6 +122,7 @@ export function Home({ auth }: { auth: AuthState }) {
             </p>
             <ArrowUpRight className="mt-5 ml-auto size-4" />
           </div>
+          </motion.div>
         </div>
         <div className="landing-wordmark" aria-hidden="true">
           DevPulse
@@ -99,11 +140,13 @@ export function Home({ auth }: { auth: AuthState }) {
         className="landing-about"
         aria-labelledby="about-heading"
       >
-        <h2 id="about-heading">
-          From a question
-          <br />
-          to a way forward.
-        </h2>
+        <motion.h2 id="about-heading" initial="hidden" whileInView="shown" viewport={{ once: true, amount: 0.6 }}>
+          {["From a question", "to a way forward."].map((text, i) => (
+            <span key={text} className="block overflow-hidden pb-[0.08em]">
+              <motion.span className="block" variants={line} custom={i}>{text}</motion.span>
+            </span>
+          ))}
+        </motion.h2>
         <div className="max-w-md space-y-5">
           <p className="leading-7">
             Give DevPulse a repository name and the context that matters. Get an

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import axios from "axios"
 import { useSearchParams } from "react-router"
 import { LoaderCircle } from "lucide-react"
+import { AnimatePresence, motion } from "motion/react"
+import { ease } from "@/lib/motion"
 import type { AuthState } from "@/hooks/use-session"
 import { Button } from "@/components/ui/button"
 import { RepositoryPicker } from "@/components/repository-picker"
@@ -52,9 +54,11 @@ export function ProjectAnalysis({ auth }: { auth: AuthState }) {
         <div className="max-w-2xl"><RepositoryPicker qualityScan user={auth.user} value={repository} onChange={(value) => { setRepository(value); setResult(null); setError("") }} disabled={loading} /></div>
         <div className="flex flex-wrap items-center gap-4"><Button type="submit" disabled={loading || !repository.trim()}>{loading ? "Scanning repository…" : error ? "Retry scan" : "Scan with Qlty"}</Button>{loading && <Button type="button" variant="outline" onClick={cancel}>Cancel scan</Button>}<p className="text-xs leading-5 text-muted-foreground">Experimental · No project import · No AI key</p></div>
       </form>
-      {error && <p role="alert" className="rounded-xl border border-destructive/30 px-5 py-4 text-sm leading-6 text-destructive">{error}</p>}
-      {loading && <div role="status" className="flex items-start gap-3 rounded-xl border bg-card p-5 text-sm leading-6"><LoaderCircle className="mt-1 size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" /><p>Downloading the selected commit and running Qlty’s built-in code analysis. This can take up to two minutes.</p></div>}
-      {result && <QualityReportView key={result.completedAt} report={result} headingRef={resultHeading} />}
+      <AnimatePresence initial={false}>
+        {error && <motion.p key="error" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ duration: 0.3, ease }} role="alert" className="rounded-xl border border-destructive/30 px-5 py-4 text-sm leading-6 text-destructive">{error}</motion.p>}
+        {loading && <motion.div key="loading" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ duration: 0.35, ease }} role="status" className="relative flex items-start gap-3 overflow-hidden rounded-xl border bg-card p-5 text-sm leading-6"><LoaderCircle className="mt-1 size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" /><p>Downloading the selected commit and running Qlty’s built-in code analysis. This can take up to two minutes.</p><span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden"><motion.span className="block h-full w-1/3 rounded-full bg-foreground/70" animate={{ x: ["-100%", "300%"] }} transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }} /></span></motion.div>}
+      </AnimatePresence>
+      {result && <motion.div key={result.completedAt} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }}><QualityReportView report={result} headingRef={resultHeading} /></motion.div>}
       {!result && !loading && <section className="grid gap-5 border-t pt-7 sm:grid-cols-[1fr_1.4fr] sm:gap-12" aria-label="About this trial"><h2 className="text-2xl tracking-tight">See what the scanner finds.</h2><div className="space-y-3 text-sm leading-6 text-muted-foreground"><p>This trial measures supported source files and links findings to the exact scanned code. You can inspect the per-file metrics and scan exclusions before deciding whether Qlty fits your project.</p><p>It checks structure and duplication without running your project’s code or tests. Test coverage, runtime behavior, and a quality-gate verdict are not measured.</p></div></section>}
     </div>
   )

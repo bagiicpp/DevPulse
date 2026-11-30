@@ -1,5 +1,7 @@
 import { RotateCw } from "lucide-react"
 import type { ReactNode } from "react"
+import { motion } from "motion/react"
+import { ease } from "@/lib/motion"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -24,7 +26,7 @@ export function SourceCard<T>({ title, origin, source, children, className }: {
         </CardDescription>
         <CardAction>
           <Button variant="ghost" size="icon-sm" aria-label={`Reload ${title}`} disabled={loading || source.url === null} onClick={source.reload}>
-            <RotateCw aria-hidden="true" />
+            <RotateCw aria-hidden="true" className={loading ? "motion-safe:animate-spin" : undefined} />
           </Button>
         </CardAction>
       </CardHeader>
@@ -35,9 +37,11 @@ export function SourceCard<T>({ title, origin, source, children, className }: {
             <Skeleton className="h-5 w-1/2" />
           </div>
         ) : source.error ? (
-          <p className="text-sm text-destructive" role="alert">{source.error}</p>
+          <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-sm text-destructive" role="alert">{source.error}</motion.p>
         ) : source.data ? (
-          children(source.data)
+          <motion.div key={source.data.fetchedAt} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease }}>
+            {children(source.data)}
+          </motion.div>
         ) : null}
       </CardContent>
     </Card>

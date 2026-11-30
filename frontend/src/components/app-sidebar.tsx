@@ -10,6 +10,7 @@ import {
   UserRound,
 } from "lucide-react"
 import { NavLink, useLocation } from "react-router"
+import { motion } from "motion/react"
 import type { AuthState } from "@/hooks/use-session"
 
 import {
@@ -39,6 +40,20 @@ const accountNavigation = [
   { title: "Settings", href: "/settings", icon: Settings2 },
 ]
 
+/** One shared highlight that glides to whichever item is active. */
+function ActivePill({ active }: { active: boolean }) {
+  return active ? (
+    <motion.span
+      layoutId="sidebar-active"
+      aria-hidden="true"
+      className="absolute inset-0 -z-10 rounded-full bg-sidebar-accent"
+      transition={{ type: "spring", bounce: 0.18, duration: 0.5 }}
+    />
+  ) : null
+}
+
+const menuButtonClass = "relative isolate data-active:bg-transparent"
+
 function SidebarBrand() {
   const { state, isMobile, openMobile, toggleSidebar, setOpenMobile } =
     useSidebar()
@@ -61,7 +76,7 @@ function SidebarBrand() {
         onClick={toggleSidebar}
         aria-label="Toggle sidebar"
         aria-expanded={expanded}
-        className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
       >
         {expanded ? (
           <PanelLeftClose className="size-4" />
@@ -101,7 +116,9 @@ export function AppSidebar({ auth }: { auth: AuthState }) {
                       tooltip={item.title}
                       aria-label={item.title}
                       onClick={() => setOpenMobile(false)}
+                      className={menuButtonClass}
                     >
+                      <ActivePill active={pathname === item.href} />
                       <item.icon aria-hidden="true" />
                       <span>{item.title}</span>
                     </SidebarMenuButton>
@@ -122,7 +139,9 @@ export function AppSidebar({ auth }: { auth: AuthState }) {
                   tooltip={item.title}
                   aria-label={item.title}
                   onClick={() => setOpenMobile(false)}
+                  className={menuButtonClass}
                 >
+                  <ActivePill active={pathname === item.href} />
                   <item.icon aria-hidden="true" />
                   <span>{item.title}</span>
                 </SidebarMenuButton>

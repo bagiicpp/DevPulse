@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { SourceCard } from "@/components/source-card"
 import { useSource } from "@/hooks/use-source"
+import { CountUp } from "@/components/motion"
 
 type Activity = {
   stars: number
@@ -39,12 +40,12 @@ export function ActivityPanel({ repository }: { repository: string }) {
           <div className="space-y-8">
             <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
               {[
-                ["Stars", data.stars.toLocaleString()],
-                ["Forks", data.forks.toLocaleString()],
-                ["Open issues & PRs", data.openIssues.toLocaleString()],
+                ["Stars", <CountUp value={data.stars} />],
+                ["Forks", <CountUp value={data.forks} />],
+                ["Open issues & PRs", <CountUp value={data.openIssues} />],
                 ["Last push", date(data.pushedAt)],
               ].map(([label, value]) => (
-                <div key={label}>
+                <div key={label as string}>
                   <dt className="text-muted-foreground">{label}</dt>
                   <dd className="mt-1 text-2xl tracking-tight">{value}</dd>
                 </div>

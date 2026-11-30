@@ -1,4 +1,6 @@
 import { useState } from "react"
+import { motion } from "motion/react"
+import { ease } from "@/lib/motion"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SourceCard } from "@/components/source-card"
 import { useSource } from "@/hooks/use-source"
@@ -49,11 +51,17 @@ export function IctCard() {
               <Filter label="Region" options={px.values[regionDim]} value={selected[regionDim]} onChange={setRegion} />
             </div>
             <ul className="space-y-2 text-sm">
-              {rows.map((r) => (
+              {rows.map((r, i) => (
                 <li key={r.year} className="grid grid-cols-[3rem_1fr_5rem] items-center gap-3">
                   <span className="text-muted-foreground">{r.year}</span>
-                  <span className="h-3 rounded-full bg-muted">
-                    <span className="block h-3 rounded-full bg-foreground" style={{ width: `${((r.value ?? 0) / max) * 100}%` }} />
+                  <span className="h-2 overflow-hidden rounded-full bg-muted">
+                    {/* Grows in on load and glides to the new length when a filter changes. */}
+                    <motion.span
+                      className="block h-full rounded-full bg-foreground"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${((r.value ?? 0) / max) * 100}%` }}
+                      transition={{ duration: 0.8, ease, delay: i * 0.06 }}
+                    />
                   </span>
                   <span className="text-right tabular-nums">{r.value?.toLocaleString() ?? "n/a"}</span>
                 </li>

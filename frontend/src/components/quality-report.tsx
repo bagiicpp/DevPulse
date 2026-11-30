@@ -1,5 +1,7 @@
 import { useState, type RefObject } from "react"
 import { ChevronDownIcon } from "lucide-react"
+import { motion } from "motion/react"
+import { ease } from "@/lib/motion"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { findingCounts, ruleLabel, sourceLink, type QualityReport } from "@/lib/quality"
@@ -34,9 +36,9 @@ export function QualityReportView({ report, headingRef }: { report: QualityRepor
       <figure className="border-t px-5 py-6 sm:px-8">
         <figcaption><h3 className="text-lg font-medium">Where complexity is concentrated</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">Up to ten files, ranked by Qlty complexity. Follow a path to inspect the scanned commit.</p></figcaption>
         <div className="mt-5 space-y-2">
-          {complexFiles.map((file) => <div className="grid grid-cols-[minmax(0,1.2fr)_1fr_2.5rem] items-center gap-3 py-1 text-xs" key={file.path}>
+          {complexFiles.map((file, index) => <div className="grid grid-cols-[minmax(0,1.2fr)_1fr_2.5rem] items-center gap-3 py-1 text-xs" key={file.path}>
             <a className="wrap-anywhere underline underline-offset-4" href={sourceLink(report, file.path)} target="_blank" rel="noreferrer">{file.path}</a>
-            <span className="h-2 overflow-hidden rounded-sm bg-muted" aria-hidden="true"><span className="block h-full bg-foreground" style={{ width: `${file.complexity / maximum * 100}%` }} /></span>
+            <span className="h-2 overflow-hidden rounded-sm bg-muted" aria-hidden="true"><motion.span className="block h-full bg-foreground" initial={{ width: 0 }} animate={{ width: `${file.complexity / maximum * 100}%` }} transition={{ duration: 0.8, ease, delay: 0.3 + index * 0.04 }} /></span>
             <span className="text-right tabular-nums">{count(file.complexity)}</span>
           </div>)}
         </div>

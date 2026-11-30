@@ -75,7 +75,7 @@ export function ProjectHealth() {
         />
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 md:grid-cols-2">
         {entry ? (
           <>
             <ActivityPanel repository={entry.repository} />
@@ -83,9 +83,12 @@ export function ProjectHealth() {
             <QuestionsList tag={entry.soTag} />
           </>
         ) : (
-          <Card className="md:col-span-2">
-            <CardContent className="p-6 text-sm leading-6 text-muted-foreground md:p-8">
-              Watch a repository to see its GitHub activity and CI runs, PyPI downloads, and Stack Overflow questions.
+          <Card className="bg-transparent ring-0 outline-1 -outline-offset-1 outline-border outline-dashed md:col-span-2">
+            <CardContent className="flex flex-wrap items-center justify-between gap-4 px-6 py-5 md:px-8">
+              <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+                Watch a repository to see its GitHub activity and CI runs, PyPI downloads, and Stack Overflow questions.
+              </p>
+              <Button variant="outline" onClick={() => setDialog({ mode: "add", key: Date.now() })}>Watch your first repository</Button>
             </CardContent>
           </Card>
         )}
