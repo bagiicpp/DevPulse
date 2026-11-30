@@ -2,6 +2,7 @@ import { ArrowRight, FolderGit2, MessageSquare } from "lucide-react"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { ProjectHealth } from "@/components/project-health"
 import type { AuthState } from "@/hooks/use-session"
 
 export function Dashboard({ auth }: { auth: AuthState }) {
@@ -22,6 +23,8 @@ export function Dashboard({ auth }: { auth: AuthState }) {
           <MessageSquare aria-hidden="true" /> Ask AI
         </Button>
       </header>
+
+      <ProjectHealth />
 
       <section>
         <div className="mb-4 flex items-center justify-between gap-4">

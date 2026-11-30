@@ -1,10 +1,14 @@
 import "./env.ts"
 import express, { type ErrorRequestHandler, type Request, type Response } from "express"
+import { activityHandler } from "./activity.ts"
 import { Auth } from "./auth.ts"
 import { newAIClient } from "./ai.ts"
+import { downloadsHandler } from "./downloads.ts"
 import { fetchRepository, repositories, repositoryName, writeGitHubError } from "./github.ts"
 import { requestSignal, sendError } from "./http.ts"
+import { ictHandler } from "./ict.ts"
 import { qualityHandler } from "./quality.ts"
+import { questionsHandler } from "./questions.ts"
 
 const auth = new Auth(process.env.APP_URL, process.env.GITHUB_CLIENT_ID, process.env.GITHUB_CLIENT_SECRET)
 const analyze = newAIClient()
@@ -55,6 +59,10 @@ app.use("/api", (_req, res, next) => {
 })
 auth.register(app)
 app.get("/api/repositories", (req, res) => repositories(auth, req, res))
+app.get("/api/activity", (req, res) => activityHandler(auth, req, res))
+app.get("/api/ict", ictHandler)
+app.get("/api/downloads", downloadsHandler)
+app.get("/api/questions", questionsHandler)
 app.post("/api/chat", jsonBody(16 << 10, "Request must be at most 16 KiB", "Invalid JSON"), chatHandler)
 app.all("/api/chat", methodNotAllowed)
 app.post("/api/analysis", jsonBody(4096, "Request must be at most 4 KiB", "Use owner/repository"), (req: Request, res: Response) => qualityHandler(auth, req, res))

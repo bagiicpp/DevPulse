@@ -4,7 +4,7 @@
 
 DevPulse is a university project assessing **software-project health**, not individual developer productivity. Keep the implementation small and understandable for coursework. Prioritize the user's current request and assignment over the roadmap.
 
-Qlty CLI supplies on-demand code-quality metrics and findings. GitHub activity/CI data remain a future integration. Add integrations, services, scoring, authentication, deployment infrastructure, or vulnerability scanning only when requested. Developer ranking and employee productivity measurement are outside the project scope.
+Qlty CLI supplies on-demand code-quality metrics and findings. The Dashboard combines four external sources, one technology each: GitHub REST (activity/CI), pypistats.org scraping, Stack Overflow Atom XML, and SURS PC-Axis; see README. Add integrations, services, scoring, authentication, deployment infrastructure, or vulnerability scanning only when requested. Developer ranking and employee productivity measurement are outside the project scope.
 
 Historical coursework in `n0/`, `n1/`, `n2/`, and `n3/` stays untouched unless explicitly requested.
 
