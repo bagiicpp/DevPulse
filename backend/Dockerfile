@@ -16,7 +16,9 @@ FROM node:24-alpine
 
 RUN apk add --no-cache git \
     && addgroup -S devpulse \
-    && adduser -S -G devpulse -h /home/devpulse devpulse
+    && adduser -S -G devpulse -h /home/devpulse devpulse \
+    && mkdir -p /run/devpulse \
+    && chown devpulse:devpulse /run/devpulse
 
 COPY --from=qlty /opt/qlty/qlty /usr/local/bin/qlty
 COPY --from=qlty /opt/qlty/LICENSE.md /opt/qlty/LICENSE.md

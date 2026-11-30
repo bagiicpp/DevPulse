@@ -17,7 +17,7 @@ DevPulse uses **Qlty CLI for on-demand code quality**: select a GitHub repositor
 - Settings with a browser-local default repository. Repository selection includes public and private repositories accessible through GitHub sign-in.
 - Project Analysis runs pinned Qlty CLI 0.668.0, shows file metrics and source-linked code smells, supports filtering, cancellation/retry, and discloses scan exclusions and limits.
 
-**Project Analysis downloads actual source at a fixed commit and runs Qlty locally in the backend container.** The trial uses built-in metrics and code-smell analysis only. It does not run repository build scripts, tests, linter plugins, or dependency installers. It does not measure coverage, issue a quality-gate verdict, or infer overall project health from a single score. Source is not sent to an AI or cloud analysis service.
+**Project Analysis downloads actual source at a fixed commit and runs Qlty locally in a separate quality worker process, reached over a named pipe.** The trial uses built-in metrics and code-smell analysis only. It does not run repository build scripts, tests, linter plugins, or dependency installers. It does not measure coverage, issue a quality-gate verdict, or infer overall project health from a single score. Source is not sent to an AI or cloud analysis service.
 
 Chat retrieves file paths and README text from the default branch and injects them into each AI prompt. Chat does not receive scan results automatically or retrieve source-file contents, CI results, or quality metrics. Repository content is treated as untrusted data. Each request is independent; earlier messages are displayed locally but are not sent to the provider. Messages and reports are lost when leaving their page or refreshing it.
 
@@ -27,7 +27,7 @@ GitHub activity/CI integration is future work. The current application runs an E
 
 ```text
 .
-├── backend/        # Express HTTP API and gRPC AI service (TypeScript, run directly by Node 24)
+├── backend/        # Express HTTP API, gRPC AI service and named-pipe quality worker (TypeScript, run directly by Node 24)
 │   └── proto/      # AI service contract, loaded at runtime
 ├── frontend/       # React/TypeScript application
 ├── n0/             # Project proposal and architecture diagram
@@ -109,14 +109,21 @@ npm ci
 npm run ai
 ```
 
-In a second terminal, start the HTTP API:
+In a second terminal, start the quality worker (it serves the named pipe used by Project Analysis):
+
+```bash
+cd backend
+npm run quality
+```
+
+In a third terminal, start the HTTP API:
 
 ```bash
 cd backend
 npm start
 ```
 
-In a third terminal:
+In a fourth terminal:
 
 ```bash
 cd frontend
@@ -160,7 +167,28 @@ Protobuf repeated fields are absent on the wire when empty; the loader's `defaul
 
 This coursework setup uses plaintext gRPC on loopback or the private Compose network. Add TLS and service authentication before exposing the service outside that environment.
 
-For a course demo, start all three Compose services and submit a question on `/chat`. Trace the request through `chatHandler` (`server.ts`) → gRPC `Analyze` client → `analyzeHandler` (`ai.ts`) → `askAI` (`llm.ts`), then inspect the structured response in React. Stop `ai` with `docker compose stop ai` and send another question to demonstrate the error path; restart it with `docker compose start ai` and retry. This implements one unary RPC; streaming is outside this assignment's current scope.
+For a course demo, start the Compose services and submit a question on `/chat`. Trace the request through `chatHandler` (`server.ts`) → gRPC `Analyze` client → `analyzeHandler` (`ai.ts`) → `askAI` (`llm.ts`), then inspect the structured response in React. Stop `ai` with `docker compose stop ai` and send another question to demonstrate the error path; restart it with `docker compose start ai` and retry. This implements one unary RPC; streaming is outside this assignment's current scope.
+
+## Named Pipes Assignment
+
+Project Analysis uses this request path:
+
+```text
+React → HTTP/JSON → Express API → named pipe (newline-delimited JSON) → quality worker → GitHub snapshot + Qlty CLI
+```
+
+[`backend/src/pipe.ts`](backend/src/pipe.ts) holds the pipe server and client, built on Node's `net` module with no extra dependency. On Windows the pipe is `\\.\pipe\devpulse-quality`. On Linux and macOS it is a Unix-domain socket (`$TMPDIR/devpulse-quality.sock`), the same mechanism .NET `NamedPipeServerStream` uses on those systems. Set `QUALITY_PIPE` on both processes to override the path. Compose shares `/run/devpulse/quality.sock` between the `backend` and `quality` containers through a named volume.
+
+Each connection carries one request line and one reply line:
+
+- Request: `{ "repository": "owner/name", "token": "<GitHub OAuth token or empty>" }`
+- Reply: `{ "status": 200, "report": QualityReport }` or `{ "status": 4xx/5xx, "message": "..." }`
+
+Requests are capped at 16 Ki characters and replies at 2 Mi characters. The worker re-validates the repository name. [`backend/src/quality.ts`](backend/src/quality.ts) contains both sides: `qualityHandler` (Express, pipe client) and `scanRepository`/`serveQuality` (worker). [`backend/src/quality-worker.ts`](backend/src/quality-worker.ts) is the worker entry point.
+
+Availability: if the worker is not running yet, the client retries the connection with backoff for about 5 seconds. After that, the API returns `503` ("Quality worker is not running"), which the page shows as a normal, retryable error. If the worker exits mid-scan, the API returns `502`. If the browser cancels the request or disconnects, the pipe connection closes and the worker aborts the scan. A stale socket file left by a crashed worker is removed on the next start.
+
+Demo: run `docker compose stop quality` and start a scan to see the 503 message. Then run `docker compose start quality` and scan again.
 
 ## GitHub Sign-In
 
@@ -248,9 +276,10 @@ From `backend/`:
 
 ```bash
 npm run check
+npm test
 ```
 
-This type-checks the backend. The backend has no automated tests yet; verify chat and Project Analysis through the running app.
+`npm run check` type-checks the backend. `npm test` runs the named-pipe tests: a round trip, an oversized request, a late-starting server, an unavailable server and cancellation. Verify chat and Project Analysis through the running app.
 
 From `frontend/`:
 

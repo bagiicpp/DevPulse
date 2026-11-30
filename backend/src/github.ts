@@ -51,13 +51,18 @@ export async function githubData<T>(path: string, token: string, signal?: AbortS
   return JSON.parse(body.toString("utf8"))
 }
 
-export function writeGitHubError(res: Response, error: unknown) {
+export function githubError(error: unknown) {
   console.log(`Repository retrieval failed: ${error}`)
   const status = error instanceof GitHubStatusError ? error.status : 0
-  if (status === 401) return sendError(res, 401, "GitHub access expired. Sign out and sign in again.")
-  if (status === 404) return sendError(res, 404, "Repository not found or not accessible. For private repositories, sign in again and grant repository access.")
-  if (status === 403 || status === 429) return sendError(res, 503, "GitHub denied access or its rate limit was reached. Check repository permissions or try again later.")
-  sendError(res, 502, "Could not retrieve repository data from GitHub. Please try again.")
+  if (status === 401) return { status: 401, message: "GitHub access expired. Sign out and sign in again." }
+  if (status === 404) return { status: 404, message: "Repository not found or not accessible. For private repositories, sign in again and grant repository access." }
+  if (status === 403 || status === 429) return { status: 503, message: "GitHub denied access or its rate limit was reached. Check repository permissions or try again later." }
+  return { status: 502, message: "Could not retrieve repository data from GitHub. Please try again." }
+}
+
+export function writeGitHubError(res: Response, error: unknown) {
+  const { status, message } = githubError(error)
+  sendError(res, status, message)
 }
 
 export async function repositories(auth: Auth, req: Request, res: Response) {

@@ -8,7 +8,9 @@
   "scripts": {
     "start": "node src/server.ts",
     "ai": "node src/ai-service.ts",
-    "check": "tsc --noEmit"
+    "quality": "node src/quality-worker.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",

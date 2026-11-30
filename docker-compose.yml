@@ -8,20 +8,35 @@ services:
     command: ["node", "src/ai-service.ts"]
     restart: unless-stopped
 
+  quality:
+    build: ./backend
+    env_file:
+      - ./backend/.env
+    environment:
+      QUALITY_PIPE: /run/devpulse/quality.sock
+    command: ["node", "src/quality-worker.ts"]
+    volumes:
+      - pipes:/run/devpulse
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+
   backend:
     build: ./backend
     env_file:
       - ./backend/.env
     environment:
       AI_GRPC_ADDRESS: ai:50051
+      QUALITY_PIPE: /run/devpulse/quality.sock
+    volumes:
+      - pipes:/run/devpulse
     depends_on:
       - ai
+      - quality
     ports:
       - "8080:8080"
     restart: unless-stopped
-    mem_limit: 1g
-    cpus: 2
-    pids_limit: 128
 
   frontend:
     build: ./frontend
@@ -36,3 +51,6 @@ services:
       - backend
     restart: unless-stopped
 
+
+volumes:
+  pipes:

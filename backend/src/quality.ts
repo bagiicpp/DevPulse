@@ -9,7 +9,8 @@ import { Parser } from "tar"
 import type { Request, Response } from "express"
 import type { Auth } from "./auth.ts"
 import { readLimited, requestSignal, sendError } from "./http.ts"
-import { GitHubStatusError, githubData, repositoryName, writeGitHubError, type Repository } from "./github.ts"
+import { GitHubStatusError, githubData, githubError, repositoryName, type Repository } from "./github.ts"
+import { callPipe, PipeUnavailableError, qualityPipe, servePipe, type PipeReply } from "./pipe.ts"
 
 const qltyVersion = "0.668.0"
 const maxArchive = 32 << 20
@@ -290,52 +291,67 @@ async function onPath(bin: string) {
 }
 
 export async function qualityHandler(auth: Auth, req: Request, res: Response) {
-  const name0 = typeof req.body?.repository === "string" ? req.body.repository.trim() : ""
-  if (!repositoryName.test(name0)) return sendError(res, 400, "Use owner/repository")
+  const repository = typeof req.body?.repository === "string" ? req.body.repository.trim() : ""
+  if (!repositoryName.test(repository)) return sendError(res, 400, "Use owner/repository")
   const origin = req.headers.origin
   if (origin && origin !== auth.origin) return sendError(res, 403, "Invalid request origin")
-  if (scanning) return sendError(res, 429, "Another quality scan is running. Retry when it finishes.")
+  const token = auth.currentSession(req)?.token ?? ""
+  const signal = requestSignal(res)
+  let reply: PipeReply
+  try {
+    reply = await callPipe(qualityPipe(), { repository, token }, signal)
+  } catch (error) {
+    if (signal.aborted) return
+    if (error instanceof PipeUnavailableError) return sendError(res, 503, "Quality worker is not running. Start it with npm run quality and retry.")
+    console.log(`Quality worker error: ${(error as Error).message}`)
+    return sendError(res, 502, "Quality worker stopped before finishing the scan. Please retry.")
+  }
+  if (reply.status === 200 && reply.report) return res.json(reply.report)
+  sendError(res, reply.status >= 400 && reply.status < 600 ? reply.status : 502, reply.message || "The scan failed. Please retry.")
+}
+
+/** Runs in the quality worker: answers one pipe request with a QualityReport or an HTTP-style error. */
+async function scanRepository(name0: string, token: string, cancelled: AbortSignal): Promise<PipeReply> {
+  if (scanning) return { status: 429, message: "Another quality scan is running. Retry when it finishes." }
   scanning = true
   let dir = ""
   try {
     const bin = process.env.QLTY_BIN?.trim() || "qlty"
-    if (!(await onPath(bin))) return sendError(res, 503, "Qlty CLI is unavailable. Rebuild the backend image or set QLTY_BIN for local development.")
-    const clientGone = requestSignal(res)
-    const signal = AbortSignal.any([clientGone, AbortSignal.timeout(120_000)])
-    const token = auth.currentSession(req)?.token ?? ""
+    if (!(await onPath(bin))) return { status: 503, message: "Qlty CLI is unavailable. Rebuild the backend image or set QLTY_BIN for local development." }
+    const signal = AbortSignal.any([cancelled, AbortSignal.timeout(120_000)])
     let name = name0
     let repository: Repository
     let commit: { sha?: unknown }
     try {
       repository = await githubData<Repository>("/repos/" + name, token, signal)
       if (repository.full_name && repositoryName.test(repository.full_name)) name = repository.full_name
-      if (!repository.default_branch) return sendError(res, 422, "The repository has no default branch to scan.")
+      if (!repository.default_branch) return { status: 422, message: "The repository has no default branch to scan." }
       commit = await githubData(`/repos/${name}/commits/${encodeURIComponent(repository.default_branch)}`, token, signal)
     } catch (error) {
-      return writeGitHubError(res, error)
+      return githubError(error)
     }
-    if (typeof commit.sha !== "string" || !/^[0-9a-f]{40}$/.test(commit.sha)) return sendError(res, 502, "GitHub returned an invalid commit reference.")
+    if (typeof commit.sha !== "string" || !/^[0-9a-f]{40}$/.test(commit.sha)) return { status: 502, message: "GitHub returned an invalid commit reference." }
     try {
       dir = await mkdtemp(join(tmpdir(), "devpulse-quality-"))
     } catch {
-      return sendError(res, 500, "Could not prepare a scan workspace.")
+      return { status: 500, message: "Could not prepare a scan workspace." }
     }
     const started = Date.now()
     let snapshot: Source
     try {
       snapshot = await downloadSource(name, commit.sha, token, dir, signal)
     } catch (error) {
-      if (error instanceof GitHubStatusError) return writeGitHubError(res, error)
-      return sendError(res, 502, (error as Error).message)
+      if (error instanceof GitHubStatusError) return githubError(error)
+      return { status: 502, message: (error as Error).message }
     }
-    if (snapshot.files.size === 0) return sendError(res, 422, "No supported source files were found within the scan limits. Choose another repository.")
+    if (snapshot.files.size === 0) return { status: 422, message: "No supported source files were found within the scan limits. Choose another repository." }
     let scan: ReturnType<typeof decodeQuality>
     try {
       scan = await scanQuality(signal, bin, dir, snapshot.files)
     } catch (error) {
-      if (clientGone.aborted) return
+      if (cancelled.aborted) return { status: 499, message: "Request cancelled" }
       const message = (error as Error).message
-      return sendError(res, message === timedOut ? 504 : 502, message)
+      return { status: message === timedOut ? 504 : 502, message }
     }
     const inputFiles = snapshot.files.size
     const limitations = [
@@ -349,27 +365,39 @@ export async function qualityHandler(auth: Auth, req: Request, res: Response) {
       limitations.push(`Qlty produced file metrics for ${scan.files.length} of ${inputFiles} supplied files; unsupported, ignored, or unparseable files are not included in metric totals.`)
     }
     if (scan.findings.length < scan.totalFindings) limitations.push("Only the first 200 findings are displayed. Total findings includes all validated findings returned by the scanner.")
-    res.json({
-      repository: name,
-      branch: repository.default_branch,
-      commit: commit.sha,
-      completedAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-      engineVersion: scan.engineVersion,
-      durationSeconds: (Date.now() - started) / 1000,
-      inputFiles,
-      skippedFiles: snapshot.skipped,
-      limited: snapshot.limited,
-      codeLines: scan.codeLines,
-      functions: scan.functions,
-      complexity: scan.complexity,
-      cyclomatic: scan.cyclomatic,
-      files: scan.files,
-      findings: scan.findings,
-      totalFindings: scan.totalFindings,
-      limitations,
-    })
+    return {
+      status: 200,
+      report: {
+        repository: name,
+        branch: repository.default_branch,
+        commit: commit.sha,
+        completedAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+        engineVersion: scan.engineVersion,
+        durationSeconds: (Date.now() - started) / 1000,
+        inputFiles,
+        skippedFiles: snapshot.skipped,
+        limited: snapshot.limited,
+        codeLines: scan.codeLines,
+        functions: scan.functions,
+        complexity: scan.complexity,
+        cyclomatic: scan.cyclomatic,
+        files: scan.files,
+        findings: scan.findings,
+        totalFindings: scan.totalFindings,
+        limitations,
+      },
+    }
   } finally {
     scanning = false
     if (dir) await rm(dir, { recursive: true, force: true })
   }
+}
+
+export function serveQuality() {
+  const path = qualityPipe()
+  servePipe(path, async (request, signal) => {
+    const { repository, token } = (request ?? {}) as { repository?: unknown; token?: unknown }
+    if (typeof repository !== "string" || !repositoryName.test(repository) || typeof token !== "string") return { status: 400, message: "Use owner/repository" }
+    return scanRepository(repository, token, signal)
+  }).on("listening", () => console.log(`DevPulse quality worker listening on ${path}`))
 }
