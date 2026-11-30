@@ -7,8 +7,8 @@ DevPulse uses **Qlty CLI for on-demand code quality**: select a GitHub repositor
 ## Current Application
 
 - React, TypeScript, and Vite frontend with Tailwind v4 and Neutral shadcn components.
-- A Go HTTP server exposing `POST /api/chat` and the Qlty trial endpoint `POST /api/analysis`.
-- A separate Go gRPC AI service. The HTTP backend calls its generated client stub with repository context and a question; the service builds the dynamic prompt and deserializes and validates the provider's JSON response.
+- An Express (Node.js/TypeScript) HTTP server exposing `POST /api/chat` and the Qlty trial endpoint `POST /api/analysis`.
+- A separate Node.js gRPC AI service. The HTTP backend calls its gRPC client with repository context and a question; the service builds the dynamic prompt and deserializes and validates the provider's JSON response.
 - Loading feedback, Sonner notifications for errors and confirmations, and preserved input for retry after failure.
 - Lucide sidebar icons, accessible labels, and a header toggle on desktop and mobile.
 - A standalone public homepage at `/`, with GitHub sign-up leading into the app at `/dashboard`.
@@ -21,14 +21,14 @@ DevPulse uses **Qlty CLI for on-demand code quality**: select a GitHub repositor
 
 Chat retrieves file paths and README text from the default branch and injects them into each AI prompt. Chat does not receive scan results automatically or retrieve source-file contents, CI results, or quality metrics. Repository content is treated as untrusted data. Each request is independent; earlier messages are displayed locally but are not sent to the provider. Messages and reports are lost when leaving their page or refreshing it.
 
-GitHub activity/CI integration is future work. The current application runs a Go HTTP API and a Go gRPC AI service. Developer ranking and employee productivity measurement are outside the project scope.
+GitHub activity/CI integration is future work. The current application runs an Express HTTP API and a Node.js gRPC AI service. Developer ranking and employee productivity measurement are outside the project scope.
 
 ## Repository Structure
 
 ```text
 .
-├── backend/        # Go HTTP API, gRPC AI service, and tests
-│   └── proto/      # AI service contract and generated Go message/client/server code
+├── backend/        # Express HTTP API and gRPC AI service (TypeScript, run directly by Node 24)
+│   └── proto/      # AI service contract, loaded at runtime
 ├── frontend/       # React/TypeScript application
 ├── n0/             # Project proposal and architecture diagram
 ├── n1/             # XML processing assignment
@@ -85,9 +85,9 @@ docker compose up --build -d
 
 Open **http://localhost:5173/analysis**. The backend image installs checksum-verified Qlty CLI 0.668.0 for Linux amd64/arm64 automatically; you do not run CLI commands for each repository. The backend runs as a non-root user with a 1 GiB memory limit, two CPUs, and a 128-process limit. The backend is available at `http://localhost:8080`. Browser requests use relative `/api` paths; the frontend container proxies them to `http://backend:8080`.
 
-Compose also starts `ai` from the same Go image with `-ai-service`. The HTTP backend connects to `ai:50051`; the gRPC port is available inside the Compose network and is not published to the host. Both Go processes read the existing environment file. AI provider calls run only in the `ai` process; GitHub retrieval and sessions stay in `backend`.
+Compose also starts `ai` from the same Node image with `node src/ai-service.ts`. The HTTP backend connects to `ai:50051`; the gRPC port is available inside the Compose network and is not published to the host. Both Node processes read the existing environment file. AI provider calls run only in the `ai` process; GitHub retrieval and sessions stay in `backend`.
 
-Vite uses port `5173` and exits if it is occupied. Free that port before starting the app. Frontend source changes reload automatically; rebuild both Go services after changing Go code: `docker compose up -d --build ai backend`.
+Vite uses port `5173` and exits if it is occupied. Free that port before starting the app. Frontend source changes reload automatically; rebuild both backend services after changing backend code: `docker compose up -d --build ai backend`.
 
 To stop the containers:
 
@@ -97,22 +97,23 @@ docker compose down
 
 ## Run without Docker
 
-Use Node.js 24 with npm and Go 1.26.8 or later. Configure `backend/.env` as above.
+Use Node.js 24 with npm. Configure `backend/.env` as above.
 
 For the quality trial outside Docker, install Git and the [Qlty CLI 0.668.0 release](https://github.com/qltysh/qlty/releases/tag/v0.668.0). Keep `qlty` on `PATH`, or set `QLTY_BIN=/absolute/path/to/qlty` in `backend/.env`. The server checks the exact CLI version because this trial consumes Qlty's experimental JSON metric format. Docker is the recommended way to test the integration.
 
-In one terminal, start the AI service from `backend/` so godotenv finds `.env`:
+In one terminal, install backend dependencies and start the AI service from `backend/` so dotenv finds `.env`:
 
 ```bash
 cd backend
-go run . -ai-service
+npm ci
+npm run ai
 ```
 
 In a second terminal, start the HTTP API:
 
 ```bash
 cd backend
-go run .
+npm start
 ```
 
 In a third terminal:
@@ -146,30 +147,20 @@ After changing AI environment variables, restart the local AI service or run `do
 Chat uses this request path:
 
 ```text
-React → HTTP/JSON → Go API → gRPC/Protobuf → Go AI service → provider HTTPS API
+React → HTTP/JSON → Express API → gRPC/Protobuf → Node AI service → provider HTTPS API
 ```
 
 [`backend/proto/ai.proto`](backend/proto/ai.proto) defines the unary `devpulse.ai.v1.AIService.Analyze` RPC. The request carries a question and typed repository context: repository name, branch/ref, file paths, README, and truncation flags. The response carries a summary, findings, and recommendations. Each protobuf field has a stable numeric identifier.
 
-`ai.pb.go` contains the generated message types and serialization support; `ai_grpc.pb.go` contains the client stub and server interface. [`backend/ai.go`](backend/ai.go) implements that interface and the HTTP backend's gRPC client. [`backend/llm.go`](backend/llm.go) retains prompt construction, provider HTTPS calls, and JSON deserialization and validation. Both startup modes share the same Go package but run as separate processes.
+[`backend/src/ai.ts`](backend/src/ai.ts) loads the contract at runtime with `@grpc/proto-loader` (no generated code or `protoc` step), implements the server handler, and provides the HTTP backend's gRPC client. [`backend/src/llm.ts`](backend/src/llm.ts) contains prompt construction, provider HTTPS calls, and JSON deserialization and validation into the `ChatResponse` type. [`backend/src/ai-service.ts`](backend/src/ai-service.ts) and [`backend/src/server.ts`](backend/src/server.ts) are the two process entry points.
 
 The HTTP API validates browser input and retrieves GitHub context before invoking the RPC. GitHub tokens and AI keys are not included in protobuf messages. The AI service validates the RPC input and caps received messages at 256 KiB. Repository context retains the existing 1,000-file, 64 KiB of paths, and 64 KiB README limits. The RPC has a 35-second deadline, bounded by any earlier caller deadline; the provider HTTP request keeps its 30-second timeout. Cancellation propagates through gRPC to the provider request. Responses are capped at 1 MiB. Provider failures return a generic gRPC `Internal` status; HTTP chat errors retain the existing `502` retry message.
 
-Protobuf repeated fields decode to empty lists when absent. The HTTP adapter restores empty JSON arrays so the React response contract remains unchanged. There is no direct-provider fallback when gRPC is unavailable.
+Protobuf repeated fields are absent on the wire when empty; the loader's `defaults`/`arrays` options decode them as empty arrays, so the React response contract remains unchanged. There is no direct-provider fallback when gRPC is unavailable.
 
 This coursework setup uses plaintext gRPC on loopback or the private Compose network. Add TLS and service authentication before exposing the service outside that environment.
 
-Generated Go files are checked in, so normal builds need no protobuf compiler. To regenerate after editing the contract, install `protoc` 33.0 and run from `backend/` with the Go binary directory on `PATH`:
-
-```bash
-go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
-go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
-export PATH="$(go env GOPATH)/bin:$PATH"
-protoc --go_out=. --go_opt=paths=source_relative \
-  --go-grpc_out=. --go-grpc_opt=paths=source_relative proto/ai.proto
-```
-
-For a course demo, start all three Compose services and submit a question on `/chat`. Trace the request through `chatHandler` → generated `Analyze` client → `aiServer.Analyze` → `askAI`, then inspect the structured response in React. Stop `ai` with `docker compose stop ai` and send another question to demonstrate the error path; restart it with `docker compose start ai` and retry. This implements one unary RPC; streaming is outside this assignment's current scope.
+For a course demo, start all three Compose services and submit a question on `/chat`. Trace the request through `chatHandler` (`server.ts`) → gRPC `Analyze` client → `analyzeHandler` (`ai.ts`) → `askAI` (`llm.ts`), then inspect the structured response in React. Stop `ai` with `docker compose stop ai` and send another question to demonstrate the error path; restart it with `docker compose start ai` and retry. This implements one unary RPC; streaming is outside this assignment's current scope.
 
 ## GitHub Sign-In
 
@@ -183,7 +174,7 @@ Create a [GitHub OAuth app](https://github.com/settings/applications/new) with:
 
 Copy the app's client ID and generate a client secret. Put both in `backend/.env` as shown above; keep the existing AI provider key. See [GitHub's OAuth app registration guide](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app).
 
-`APP_URL` defaults to `http://localhost:5173` and defines the callback origin. `PORT` is optional and defaults to `8080`; keep that default for the supplied Compose configuration. If environment variables change, recreate the backend with `docker compose up -d --force-recreate backend` (or restart a manually running Go server).
+`APP_URL` defaults to `http://localhost:5173` and defines the callback origin. `PORT` is optional and defaults to `8080`; keep that default for the supplied Compose configuration. If environment variables change, recreate the backend with `docker compose up -d --force-recreate backend` (or restart a manually running backend).
 
 Open `http://localhost:5173/login` and choose **Continue with GitHub**. DevPulse uses GitHub's [web application flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) with one-use state and PKCE. It requests the `repo` scope to read public and private repositories. This OAuth scope also grants write permissions; DevPulse only makes GET requests to the repository API. The access token stays in the server’s in-memory session and is never returned to the browser or included in AI prompts. Refresh tokens are not retained; when access expires, sign in again. **Existing users must sign out and sign in again to grant repository access.**
 
@@ -256,18 +247,10 @@ Qlty CLI uses the [Business Source License 1.1 with an additional use grant](htt
 From `backend/`:
 
 ```bash
-go test ./...
-go test -race ./...
-go vet ./...
+npm run check
 ```
 
-Tests mock GitHub and both AI providers’ HTTP transport and need no real key or paid requests. They cover input validation, private repository selection and pagination, recursive file paths and README injection, missing/oversized context, retrieval failures, the dynamic prompt and response schema, structured output, malformed provider responses, timeouts, and provider failures.
-
-Chat tests exercise the HTTP handler through a real gRPC server and generated stubs over an in-memory connection. Additional RPC tests cover input/message limits, preserved context flags, empty JSON arrays, cancellation and deadline propagation to the provider, and an unavailable service. They need no separately running AI process.
-
-OAuth tests also mock GitHub and cover PKCE, state mismatch and replay, denial, provider failures, identity validation, session rotation/expiry, cookie flags, and cross-site logout rejection. They need no GitHub credentials.
-
-Quality tests cover archive traversal/duplicate paths, links/config/secret exclusions, GitHub's PAX metadata, file-count limits, archive redirects and token isolation, metric rollups, zero findings, invalid source references, exclusive SARIF end positions, related duplication locations, subprocess credential isolation, output limits, and cancellation. Set `QLTY_TEST_BIN=/absolute/path/to/qlty` when running `go test` to include the real CLI/HTTP-handler integration check; this mocks GitHub and requires no network or AI key. The optional `TestQualityLiveRepositories` additionally requires explicitly supplied `QLTY_LIVE_REPOSITORIES` and `QLTY_LIVE_GITHUB_TOKEN`; do not put tokens in command history, logs, or Git.
+This type-checks the backend. The backend has no automated tests yet; verify chat and Project Analysis through the running app.
 
 From `frontend/`:
 
@@ -370,8 +353,8 @@ The application loads the local `data/ict.px` file on startup and displays inter
 
 ## Technologies
 
-- **Go** – HTTP API and gRPC AI service
-- **gRPC / Protocol Buffers** – typed AI service contract, generated stubs, and binary request/response serialization
+- **Node.js / Express / TypeScript** – HTTP API and gRPC AI service
+- **gRPC / Protocol Buffers** – typed AI service contract and binary request/response serialization (`@grpc/grpc-js`, `@grpc/proto-loader`)
 - **React / TypeScript / Vite** – current application frontend
 - **Tailwind CSS / shadcn** – current UI styling and components
 - **OpenRouter / Gemini API** – structured AI guidance

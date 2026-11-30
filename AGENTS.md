@@ -13,7 +13,7 @@ Historical coursework in `n0/`, `n1/`, `n2/`, and `n3/` stays untouched unless e
 1. Read the affected files before changing them. Use the actual repository as the source of truth for implemented behavior; this file records conventions and constraints. Ask about conflicts only when they block the requested change.
 2. State the smallest required change and affected files. Preserve working code, configuration, and UI choices; use existing patterns and dependencies. Architecture or framework changes require a user request.
 3. When asked to implement, edit the minimum required files. When asked for an explanation or example, provide code without editing files. Complete the requested change, including affected callers and types, before stopping; leave subsequent features to the user.
-4. Validate external input and handle errors at API boundaries. Keep secrets and LLM calls on the Go server. Keep `backend/.env` out of version control and Docker build contexts; use placeholders when documenting credentials.
+4. Validate external input and handle errors at API boundaries. Keep secrets and LLM calls on the Node/Express server. Keep `backend/.env` out of version control and Docker build contexts; use placeholders when documenting credentials.
 5. Run checks relevant to the change using the repository's scripts and configuration. Report files changed, checks run, and anything unverified. Past success and configuration alone are not evidence of current runtime behavior.
 
 ## Frontend conventions
@@ -33,9 +33,9 @@ Historical coursework in `n0/`, `n1/`, `n2/`, and `n3/` stays untouched unless e
 
 ## Current assignment: dynamic LLM integration
 
-Preserve the assignment flow: collect repository and question input → build a dynamic Gemini prompt → obtain a real JSON response → deserialize it into a Go struct → display summary, findings, and recommendations in React.
+Preserve the assignment flow: collect repository and question input → build a dynamic Gemini prompt → obtain a real JSON response → deserialize it into a TypeScript type → display summary, findings, and recommendations in React.
 
-When changing chat behavior, read `backend/main.go`, `backend/llm.go`, and `frontend/src/components/ai-chat.tsx`. Keep request and response types aligned. Use Go's standard `net/http` and `encoding/json` for the API.
+When changing chat behavior, read `backend/src/server.ts`, `backend/src/ai.ts`, `backend/src/llm.ts`, and `frontend/src/components/ai-chat.tsx`. Keep request and response types aligned. Use Express for the HTTP API and the built-in `fetch` and `JSON` for provider calls.
 
 The repository name provides prompt context only; the chat does not retrieve live GitHub data. Keep the prompt explicit about this limitation and describe responses without claiming repository inspection. Add GitHub retrieval only when requested.
 
@@ -43,4 +43,4 @@ The repository name provides prompt context only; the chat does not retrieve liv
 
 When changing startup, proxying, or containers, read `docker-compose.yml`, both Dockerfiles, and `frontend/vite.config.ts` together. Keep browser requests relative to `/api`; the frontend container reaches the backend through `http://backend:8080`. Read current ports and commands from configuration rather than assuming defaults.
 
-For local backend runs, load `backend/.env` through godotenv and read `GEMINI_API_KEY` on the server. Run Go from `backend/` so the existing relative `.env` lookup resolves correctly.
+For local backend runs, load `backend/.env` through dotenv and read provider keys on the server. Run `npm start` and `npm run ai` from `backend/` so the relative `.env` lookup resolves correctly. The backend is TypeScript run directly by Node 24 (no build step); keep syntax erasable and check it with `npm run check`.

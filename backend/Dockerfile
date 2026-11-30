@@ -12,7 +12,7 @@ RUN apk add --no-cache curl xz \
     && mkdir /opt/qlty \
     && tar -xJf /tmp/qlty.tar.xz -C /opt/qlty --strip-components=1
 
-FROM golang:alpine
+FROM node:24-alpine
 
 RUN apk add --no-cache git \
     && addgroup -S devpulse \
@@ -23,8 +23,8 @@ COPY --from=qlty /opt/qlty/LICENSE.md /opt/qlty/LICENSE.md
 
 WORKDIR /app
 
-COPY go.mod go.sum ./
-RUN go mod download
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
 COPY . .
 
@@ -32,5 +32,4 @@ EXPOSE 8080 50051
 
 USER devpulse
 
-CMD ["go", "run", "."]
-
+CMD ["node", "src/server.ts"]
