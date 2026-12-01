@@ -11,6 +11,8 @@ import type { Auth } from "./auth.ts"
 import { readLimited, requestSignal, sendError } from "./http.ts"
 import { GitHubStatusError, githubData, githubError, repositoryName, type Repository } from "./github.ts"
 import { callPipe, PipeUnavailableError, qualityPipe, servePipe, type PipeReply } from "./pipe.ts"
+import { githubLogin } from "./auth.ts"
+import { publishEvent } from "./events.ts"
 
 const qltyVersion = "0.668.0"
 const maxArchive = 32 << 20
@@ -295,11 +297,11 @@ export async function qualityHandler(auth: Auth, req: Request, res: Response) {
   if (!repositoryName.test(repository)) return sendError(res, 400, "Use owner/repository")
   const origin = req.headers.origin
   if (origin && origin !== auth.origin) return sendError(res, 403, "Invalid request origin")
-  const token = auth.currentSession(req)?.token ?? ""
+  const session = auth.currentSession(req)
   const signal = requestSignal(res)
   let reply: PipeReply
   try {
-    reply = await callPipe(qualityPipe(), { repository, token }, signal)
+    reply = await callPipe(qualityPipe(), { repository, token: session?.token ?? "", user: session?.user.login ?? "" }, signal)
   } catch (error) {
     if (signal.aborted) return
     if (error instanceof PipeUnavailableError) return sendError(res, 503, "Quality worker is not running. Start it with npm run quality and retry.")
@@ -396,8 +398,17 @@ async function scanRepository(name0: string, token: string, cancelled: AbortSign
 export function serveQuality() {
   const path = qualityPipe()
   servePipe(path, async (request, signal) => {
-    const { repository, token } = (request ?? {}) as { repository?: unknown; token?: unknown }
+    const { repository, token, user } = (request ?? {}) as { repository?: unknown; token?: unknown; user?: unknown }
     if (typeof repository !== "string" || !repositoryName.test(repository) || typeof token !== "string") return { status: 400, message: "Use owner/repository" }
-    return scanRepository(repository, token, signal)
+    if (typeof user !== "string" || (user !== "" && !githubLogin.test(user))) return { status: 400, message: "Invalid user" }
+    const reply = await scanRepository(repository, token, signal)
+    const at = new Date().toISOString()
+    if (reply.status === 200) {
+      const report = reply.report as { repository: string; commit: string; inputFiles: number; totalFindings: number }
+      void publishEvent({ type: "analysis.finished", repository: report.repository, user, at, commit: report.commit, files: report.inputFiles, findings: report.totalFindings })
+    } else if (reply.status !== 499) {
+      void publishEvent({ type: "analysis.failed", repository, user, at, message: reply.message })
+    }
+    return reply
   }).on("listening", () => console.log(`DevPulse quality worker listening on ${path}`))
 }

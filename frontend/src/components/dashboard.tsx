@@ -1,11 +1,14 @@
 import { ArrowRight, FolderGit2, MessageSquare } from "lucide-react"
-import { Link } from "react-router"
+import { Link, useOutletContext } from "react-router"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { ProjectHealth } from "@/components/project-health"
 import type { AuthState } from "@/hooks/use-session"
+import type { AnalysisEvent } from "@/hooks/use-events"
 
 export function Dashboard({ auth }: { auth: AuthState }) {
+  const events = useOutletContext<AnalysisEvent[]>()
   return (
     <div className="mx-auto w-full max-w-5xl space-y-10 py-2 md:py-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -60,6 +63,43 @@ export function Dashboard({ auth }: { auth: AuthState }) {
             >
               Select a repository <ArrowRight aria-hidden="true" />
             </Button>
+          </CardContent>
+        </Card>
+      </section>
+
+      <section>
+        <h2 className="mb-4 text-2xl font-normal tracking-tight">
+          Recent events
+        </h2>
+        <Card>
+          <CardContent className="p-6 md:p-8" aria-live="polite">
+            {events.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Run a Project Analysis to see events here.
+              </p>
+            ) : (
+              <ul className="divide-y text-sm">
+                {events.map((event) => (
+                  <li
+                    key={event.at + event.repository}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Badge variant={event.type === "analysis.finished" ? "secondary" : "destructive"}>
+                        {event.type === "analysis.finished" ? "Finished" : "Failed"}
+                      </Badge>
+                      {event.repository}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {event.type === "analysis.finished"
+                        ? `${event.files ?? 0} files · ${event.findings ?? 0} findings · `
+                        : ""}
+                      {new Date(event.at).toLocaleTimeString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       </section>

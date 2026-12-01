@@ -13,6 +13,7 @@ import { ProjectAnalysis } from "@/components/project-analysis"
 import { Button } from "@/components/ui/button"
 import { ease } from "@/lib/motion"
 import { useSession, type AuthState } from "@/hooks/use-session"
+import { useEvents } from "@/hooks/use-events"
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 
@@ -20,6 +21,7 @@ import { Toaster } from "@/components/ui/sonner"
 
 function AppLayout({ auth }: { auth: AuthState }) {
   const { pathname } = useLocation()
+  const events = useEvents(auth.user?.login)
   return (
     <SidebarProvider className="flex-col md:flex-row">
       <a
@@ -42,7 +44,7 @@ function AppLayout({ auth }: { auth: AuthState }) {
             animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
             transition={{ duration: 0.45, ease }}
           >
-            <Outlet />
+            <Outlet context={events} />
           </motion.div>
         </main>
       </SidebarInset>

@@ -1,4 +1,14 @@
 services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    # RabbitMQ's guest user only works over loopback, so containers need their own (local coursework) credentials.
+    environment:
+      RABBITMQ_DEFAULT_USER: devpulse
+      RABBITMQ_DEFAULT_PASS: devpulse
+    ports:
+      - "127.0.0.1:15672:15672"
+    restart: unless-stopped
+
   ai:
     build: ./backend
     env_file:
@@ -14,9 +24,12 @@ services:
       - ./backend/.env
     environment:
       QUALITY_PIPE: /run/devpulse/quality.sock
+      RABBITMQ_URL: amqp://devpulse:devpulse@rabbitmq
     command: ["node", "src/quality-worker.ts"]
     volumes:
       - pipes:/run/devpulse
+    depends_on:
+      - rabbitmq
     restart: unless-stopped
     mem_limit: 1g
     cpus: 2
@@ -29,11 +42,13 @@ services:
     environment:
       AI_GRPC_ADDRESS: ai:50051
       QUALITY_PIPE: /run/devpulse/quality.sock
+      RABBITMQ_URL: amqp://devpulse:devpulse@rabbitmq
     volumes:
       - pipes:/run/devpulse
     depends_on:
       - ai
       - quality
+      - rabbitmq
     ports:
       - "8080:8080"
     restart: unless-stopped
