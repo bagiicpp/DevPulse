@@ -4,7 +4,7 @@ import { readLimited, sendError } from "./http.ts"
 
 const sessionCookie = "devpulse_session"
 const stateCookie = "devpulse_oauth_state"
-const githubLogin = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/
+export const githubLogin = /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/
 
 export type GitHubUser = { id: number; login: string; name: string }
 type Session = { user: GitHubUser; token: string; expires: number }

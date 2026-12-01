@@ -7,7 +7,7 @@ DevPulse uses **Qlty CLI for on-demand code quality**: select a GitHub repositor
 ## Current Application
 
 - React, TypeScript, and Vite frontend with Tailwind v4 and Neutral shadcn components.
-- An Express (Node.js/TypeScript) HTTP server exposing `POST /api/chat`, the Qlty trial endpoint `POST /api/analysis`, and the external-data endpoints `GET /api/activity`, `/api/downloads`, `/api/questions` and `/api/ict`.
+- An Express (Node.js/TypeScript) HTTP server exposing `POST /api/chat`, the Qlty trial endpoint `POST /api/analysis`, and the external-data endpoints `GET /api/activity`, `/api/downloads`, `/api/questions` and `/api/ict`, plus the Server-Sent Events stream `GET /api/events` fed by RabbitMQ.
 - A separate Node.js gRPC AI service. The HTTP backend calls its gRPC client with repository context and a question; the service builds the dynamic prompt and deserializes and validates the provider's JSON response.
 - Loading feedback, Sonner notifications for errors and confirmations, and preserved input for retry after failure.
 - Lucide sidebar icons, accessible labels, and a header toggle on desktop and mobile.
@@ -129,6 +129,13 @@ cd backend
 npm run quality
 ```
 
+Start RabbitMQ (used for analysis notifications; scans still work without it):
+
+```bash
+docker run -d --name devpulse-rabbitmq -p 5672:5672 -p 127.0.0.1:15672:15672 \
+  -e RABBITMQ_DEFAULT_USER=devpulse -e RABBITMQ_DEFAULT_PASS=devpulse rabbitmq:4-management
+```
+
 In a third terminal, start the HTTP API:
 
 ```bash
@@ -194,7 +201,7 @@ React → HTTP/JSON → Express API → named pipe (newline-delimited JSON) → 
 
 Each connection carries one request line and one reply line:
 
-- Request: `{ "repository": "owner/name", "token": "<GitHub OAuth token or empty>" }`
+- Request: `{ "repository": "owner/name", "token": "<GitHub OAuth token or empty>", "user": "<GitHub login or empty>" }`
 - Reply: `{ "status": 200, "report": QualityReport }` or `{ "status": 4xx/5xx, "message": "..." }`
 
 Requests are capped at 16 Ki characters and replies at 2 Mi characters. The worker re-validates the repository name. [`backend/src/quality.ts`](backend/src/quality.ts) contains both sides: `qualityHandler` (Express, pipe client) and `scanRepository`/`serveQuality` (worker). [`backend/src/quality-worker.ts`](backend/src/quality-worker.ts) is the worker entry point.
@@ -202,6 +209,25 @@ Requests are capped at 16 Ki characters and replies at 2 Mi characters. The work
 Availability: if the worker is not running yet, the client retries the connection with backoff for about 5 seconds. After that, the API returns `503` ("Quality worker is not running"), which the page shows as a normal, retryable error. If the worker exits mid-scan, the API returns `502`. If the browser cancels the request or disconnects, the pipe connection closes and the worker aborts the scan. A stale socket file left by a crashed worker is removed on the next start.
 
 Demo: run `docker compose stop quality` and start a scan to see the 503 message. Then run `docker compose start quality` and scan again.
+
+## Event Bus Assignment (RabbitMQ)
+
+Project Analysis sends a notification when a scan finishes, and you see it without refreshing the page:
+
+```text
+Click "Scan with Qlty" → Express API → named pipe → quality worker ──sendToQueue──► RabbitMQ queue "devpulse.events"
+                                                                                          │ consume (prefetch 1, ack)
+React (any app page): Sonner toast + Dashboard "Recent events" ◄── SSE GET /api/events ── Express API
+```
+
+- **Publisher:** the quality worker publishes after every scan, except cancelled ones. **Consumer:** the HTTP backend. They are separate processes and only share the queue.
+- **Communication type:** a durable queue with persistent messages, read by one consumer with `prefetch(1)` and manual `ack`. Malformed messages are rejected without being requeued.
+- **Message:** `{ "type": "analysis.finished" | "analysis.failed", "repository", "user", "at", "commit"?, "files"?, "findings"?, "message"? }`. Both sides validate it.
+- **To the browser:** the backend forwards each consumed message to open `EventSource` connections (Server-Sent Events). A signed-in user only receives events for their own scans. Guest scans (public repositories only) go to everyone.
+- [`backend/src/events.ts`](backend/src/events.ts) holds the publisher, the consumer and the SSE endpoint, built on `amqplib`. [`frontend/src/hooks/use-events.ts`](frontend/src/hooks/use-events.ts) receives the events.
+- If RabbitMQ is down, scans still return their report. The worker logs that the event was dropped, and the backend retries its consumer every 5 seconds.
+
+Demo: start Compose, open `/analysis`, start a scan, and go to `/dashboard`. When the scan ends, a toast appears and the event is added to **Recent events**. The RabbitMQ management UI at http://localhost:15672 (user/password `devpulse`, local coursework only) shows the `devpulse.events` queue and its consumer. To test the failure path, run `docker compose stop rabbitmq` and scan again, then `docker compose start rabbitmq`.
 
 ## GitHub Sign-In
 
@@ -292,7 +318,7 @@ npm run check
 npm test
 ```
 
-`npm run check` type-checks the backend. `npm test` runs the named-pipe tests: a round trip, an oversized request, a late-starting server, an unavailable server and cancellation. Verify chat and Project Analysis through the running app.
+`npm run check` type-checks the backend. `npm test` runs the event-validation and visibility tests, the named-pipe tests: a round trip, an oversized request, a late-starting server, an unavailable server and cancellation. Verify chat and Project Analysis through the running app.
 
 From `frontend/`:
 
@@ -396,6 +422,7 @@ The application loads the local `data/ict.px` file on startup and displays inter
 ## Technologies
 
 - **Node.js / Express / TypeScript** – HTTP API and gRPC AI service
+- **RabbitMQ / AMQP** – event bus for analysis notifications (`amqplib`), delivered to the browser with Server-Sent Events
 - **gRPC / Protocol Buffers** – typed AI service contract and binary request/response serialization (`@grpc/grpc-js`, `@grpc/proto-loader`)
 - **React / TypeScript / Vite** – current application frontend
 - **Tailwind CSS / shadcn** – current UI styling and components
